@@ -1,0 +1,52 @@
+name: Draft preview release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag matching mygo.json, for example v0.1.0
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Verify selected commit and version tag
+        id: version
+        env:
+          SELGO_RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: go run ./scripts release-verify
+  build:
+    needs: verify
+    uses: ./.github/workflows/ci.yml
+  draft:
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: selgo-*
+          path: packages
+      - name: Create or update a draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELGO_RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+        run: go run ./scripts release-draft -packages packages

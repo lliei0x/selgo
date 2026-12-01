@@ -1,0 +1,3 @@
+# Generated SVGs are checked byte-for-byte against the Go generator.
+/icon/icon.svg text eol=lf
+/icon/tray.svg text eol=lf
