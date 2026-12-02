@@ -1,8 +1,8 @@
 ﻿# Changelog
 
-All notable changes to MyGo Music are written down here. Versions follow [Semantic Versioning](https://semver.org).
+All notable changes to Selgo are written down here. Versions follow [Semantic Versioning](https://semver.org).
 
-## [0.1.0] - 2026-12-01
+## [0.1.0](https://github.com/lliei0x/selgo/releases/tag/v0.1.0) - 2026-12-01
 
 selgo 是一款轻量的桌面中英查译工具。选中单词查释义，选中长句看译文，也可以直接输入或粘贴文字翻译。
 

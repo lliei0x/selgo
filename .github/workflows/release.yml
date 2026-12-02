@@ -1,21 +1,18 @@
-name: Draft preview release
+name: Draft release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing version tag matching mygo.json, for example v0.1.0
-        required: true
-        type: string
 permissions:
   contents: read
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   verify:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     outputs:
       tag: ${{ steps.version.outputs.tag }}
     steps:
@@ -26,13 +23,52 @@ jobs:
       - name: Verify selected commit and version tag
         id: version
         env:
-          SELGO_RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          SELGO_RELEASE_TAG: ${{ github.ref_name }}
         run: go run ./scripts release-verify
-  build:
+      - name: Require passing branch CI for this commit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit="$(git rev-parse HEAD)"
+          run_url="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f "head_sha=$commit" -f event=push -f status=success -F per_page=1 \
+            --jq '.workflow_runs[0].html_url // empty')"
+          if [[ -z "$run_url" ]]; then
+            echo "::error::No successful branch CI run found for $commit. Rerun this release after CI passes."
+            exit 1
+          fi
+          printf 'Using successful CI run: %s\n' "$run_url"
+  package:
     needs: verify
-    uses: ./.github/workflows/ci.yml
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, platform: windows/amd64, name: windows-amd64}
+          - {os: macos-15, platform: darwin/arm64, name: darwin-arm64}
+          - {os: macos-15-intel, platform: darwin/amd64, name: darwin-amd64}
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+      - name: Package release
+        run: go run ./scripts build -platform '${{ matrix.platform }}'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: selgo-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            build/${{ matrix.name }}/*.dmg
+            build/${{ matrix.name }}/*-portable.zip
+            build/${{ matrix.name }}/selgo-setup-*.exe
+            build/${{ matrix.name }}/SHA256SUMS.txt
   draft:
-    needs: [verify, build]
+    needs: [verify, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write

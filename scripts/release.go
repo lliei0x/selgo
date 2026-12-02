@@ -31,13 +31,17 @@ func releaseNotes(tag string) (string, error) {
 		return "", fmt.Errorf("read release notes for %s: %w", tag, err)
 	}
 	want := "[" + strings.TrimPrefix(tag, "v") + "]"
+	releaseLink := "(https://github.com/lliei0x/selgo/releases/tag/" + tag + ")"
 	var notes strings.Builder
 	found, inVersion := false, false
 	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		if heading, ok := strings.CutPrefix(line, "## "); ok {
 			version, _, _ := strings.Cut(strings.TrimSpace(heading), " - ")
-			inVersion = version == want
+			inVersion = version == want+releaseLink
+			if strings.HasPrefix(version, want) && !inVersion {
+				return "", fmt.Errorf("release notes for %s must link to %s in CHANGELOG.md", tag, releaseLink)
+			}
 			if inVersion && found {
 				return "", fmt.Errorf("duplicate release notes for %s in CHANGELOG.md", tag)
 			}

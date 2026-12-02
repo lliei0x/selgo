@@ -178,13 +178,20 @@ func TestReleaseNotesExtractMatchingVersion(t *testing.T) {
 	if err := releaseVerify([]string{"-tag", "v0.1.1"}); err == nil || !strings.Contains(err.Error(), "missing release notes for v0.1.1") {
 		t.Fatalf("releaseVerify with notes for another version = %v", err)
 	}
-	if err := os.WriteFile("CHANGELOG.md", []byte("## [0.1.1]\n \r\n## [0.1.0]\nPrevious release\n"), 0600); err != nil {
+	const heading = "## [0.1.1](https://github.com/lliei0x/selgo/releases/tag/v0.1.1)"
+	if err := os.WriteFile("CHANGELOG.md", []byte("## [0.1.1](https://github.com/lliei0x/selgo/releases/tag/v0.1.0)\nWrong link\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := releaseVerify([]string{"-tag", "v0.1.1"}); err == nil || !strings.Contains(err.Error(), "must link to") {
+		t.Fatalf("releaseVerify with wrong version link = %v", err)
+	}
+	if err := os.WriteFile("CHANGELOG.md", []byte(heading+"\n \r\n## [0.1.0]\nPrevious release\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := releaseDraft([]string{"-tag", "v0.1.1", "-packages", "packages"}); err == nil || !strings.Contains(err.Error(), "release notes for v0.1.1 in CHANGELOG.md are empty") {
 		t.Fatalf("releaseDraft with empty notes = %v", err)
 	}
-	const changelog = "# 更新日志\r\n## [0.1.2]\r\nLater release\r\n## [0.1.1] - 2026-12-01\r\n\r\n### 修复\r\n\r\n- New release\r\n\r\n## [0.1.0]\r\nPrevious release"
+	const changelog = "# 更新日志\r\n## [0.1.2]\r\nLater release\r\n" + heading + " - 2026-12-01\r\n\r\n### 修复\r\n\r\n- New release\r\n\r\n## [0.1.0]\r\nPrevious release"
 	if err := os.WriteFile("CHANGELOG.md", []byte(changelog), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +199,7 @@ func TestReleaseNotesExtractMatchingVersion(t *testing.T) {
 	if got, err := releaseNotes("v0.1.1"); got != want || err != nil {
 		t.Fatalf("releaseNotes = %q, %v; want %q", got, err, want)
 	}
-	if err := os.WriteFile("CHANGELOG.md", []byte(changelog+"\n## [0.1.1]\nDuplicate"), 0600); err != nil {
+	if err := os.WriteFile("CHANGELOG.md", []byte(changelog+"\n"+heading+"\nDuplicate"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := releaseNotes("v0.1.1"); err == nil || !strings.Contains(err.Error(), "duplicate release notes for v0.1.1") {
