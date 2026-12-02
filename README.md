@@ -7,7 +7,7 @@
 
 
 <p align="center">
-  <a href="https://github.com/lliei0x/selgo/releases"><img src="https://img.shields.io/github/v/release/lliei0x/selgo?include_prereleases&amp;display_name=tag&amp;label=下载&amp;labelColor=324B3F&amp;color=396954&amp;style=flat-square" alt="下载 GitHub 最新公开版本"></a>
+  <a href="https://github.com/lliei0x/selgo/releases"><img src="https://img.shields.io/github/v/release/lliei0x/selgo?include_prereleases&amp;display_name=tag&amp;label=%E4%B8%8B%E8%BD%BD&amp;labelColor=324B3F&amp;color=396954&amp;style=flat-square" alt="下载 GitHub 最新公开版本"></a>
   <img src="https://img.shields.io/badge/平台-Windows%2011%20%2F%20macOS%2015%2B-526759?labelColor=324B3F&amp;style=flat-square" alt="支持 Windows 11 和 macOS 15 或更新版本">
   <a href="https://github.com/lliei0x/selgo/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/lliei0x/selgo/ci.yml?branch=main&amp;event=push&amp;label=CI&amp;labelColor=324B3F&amp;style=flat-square" alt="main 分支的持续集成状态"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-526759?labelColor=324B3F&amp;style=flat-square" alt="MIT 许可"></a>
