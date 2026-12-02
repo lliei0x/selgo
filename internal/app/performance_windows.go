@@ -98,6 +98,7 @@ func configurePerformance(a *Application) {
 	perf = &performanceRun{a: a, mode: mode, dir: dir, start: start, freq: freq, phase: "startup", ready: map[*mygo.Window]chan int64{}, results: make(chan performanceEvent, 128), stop: make(chan struct{}), done: make(chan struct{})}
 
 	a.prefs.Shortcuts = config.Shortcuts{Selection: "Ctrl+Alt+F11", Input: "Ctrl+Alt+F12"}
+	a.prefs.OCREnabled = false
 	if mode == "memory" {
 
 		a.prefs.SelectionButton = false

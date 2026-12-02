@@ -49,7 +49,7 @@ func TestFeatureSwitchReleasesAndRestoresSavedShortcut(t *testing.T) {
 	previous = a.prefs
 	a.prefs.InputEnabled = true
 	a.updateFeatures(previous)
-	if !a.prefs.InputEnabled || a.hotkeys.Active != previous.Shortcuts || len(b.registered) != 2 || a.featuresApplying {
+	if !a.prefs.InputEnabled || a.hotkeys.Active != a.expectedBindings(a.prefs) || len(b.registered) != 2 || a.featuresApplying {
 		t.Fatal("re-enable failed", a.prefs, a.hotkeys.Active)
 	}
 }
@@ -77,7 +77,7 @@ func TestFeatureSaveFailureRestoresSwitchAndBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.finishFeatureUpdate(previous, config.ErrSave)
-	if a.prefs != previous || a.hotkeys.Active != previous.Shortcuts || len(b.registered) != 2 || a.featuresApplying || a.shortcutError == "" {
+	if a.prefs != previous || a.hotkeys.Active != a.expectedBindings(previous) || len(b.registered) != 2 || a.featuresApplying || a.shortcutError == "" {
 		t.Fatal("save failure left UI and shortcuts inconsistent", a.prefs, a.hotkeys.Active, a.shortcutError)
 	}
 }

@@ -8,9 +8,16 @@ import (
 )
 
 func TestInvalidEnabledShortcutsPreserveFileAndOfferRecovery(t *testing.T) {
-	for _, keys := range []Shortcuts{{"", ""}, {"Shift+Z", "Shift+X"}, {"Alt+Z", "Alt+Z"}, {"Ctrl+Unknown", "Alt+Unknown"}, {"Alt+F25", "Alt+F26"}} {
+	for _, keys := range []Shortcuts{
+		{Selection: "", Input: ""},
+		{Selection: "Shift+Z", Input: "Shift+X"},
+		{Selection: "Alt+Z", Input: "Alt+Z"},
+		{Selection: "Ctrl+Unknown", Input: "Alt+Unknown"},
+		{Selection: "Alt+F25", Input: "Alt+F26"},
+	} {
 		s := &Store{Path: filepath.Join(t.TempDir(), "config.json")}
 		p := Defaults()
+		keys.OCR = p.Shortcuts.OCR
 		p.Shortcuts = keys
 		data, err := json.Marshal(p)
 		if err != nil {
@@ -35,7 +42,7 @@ func TestInvalidEnabledShortcutsPreserveFileAndOfferRecovery(t *testing.T) {
 func TestDisabledInvalidShortcutsRemainDormant(t *testing.T) {
 	p := Defaults()
 	p.SelectionEnabled, p.InputEnabled = false, false
-	p.Shortcuts = Shortcuts{"", "Shift+X"}
+	p.Shortcuts.Selection, p.Shortcuts.Input = "", "Shift+X"
 	if err := p.Validate(); err != nil {
 		t.Fatal("dormant shortcut prevents disabling", err)
 	}
@@ -80,6 +87,25 @@ func TestOldPreferencesKeepSelectionButtonAndUseNewFamily(t *testing.T) {
 	loaded, _, err := s.Load()
 	if err != nil || loaded.SelectionEnabled || loaded.InputEnabled || loaded.SelectionButton || loaded.Shortcuts != p.Shortcuts {
 		t.Fatal(loaded, err)
+	}
+}
+
+func TestOldPreferencesDefaultOCREvenWhenPreviousShortcutUsesAltC(t *testing.T) {
+	s := &Store{Path: filepath.Join(t.TempDir(), "config.json")}
+	if err := os.WriteFile(s.Path, []byte(`{"version":1,"shortcuts":{"selection":"Alt+C"},"fontSize":"large"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, first, err := s.Load()
+	if err != nil || first || !p.OCREnabled || p.Shortcuts.OCR != "Alt+C" || p.Shortcuts.Selection != "Alt+C" || p.FontSize != "large" {
+		t.Fatal(p, first, err)
+	}
+	p.OCREnabled, p.Shortcuts.OCR = false, "Ctrl+Alt+G"
+	if err := s.Save(p, 1); err != nil {
+		t.Fatal(err)
+	}
+	after, _, err := s.Load()
+	if err != nil || after != p {
+		t.Fatal("OCR switch and custom binding did not round-trip", after, err)
 	}
 }
 

@@ -17,8 +17,11 @@ func (s *settingsWindow) shortcut(c *ui.Context, kind, title, binding string) {
 	}
 	ui.Column(c).FillWidth().MinHeight(48).Padding(12, 16).Gap(3).Children(func() {
 		name := "更改划词快捷键"
-		if kind == "input" {
+		switch kind {
+		case "input":
 			name = "更改输入快捷键"
+		case "ocr":
+			name = "更改框选快捷键"
 		}
 		var button ui.Element
 		ui.Row(c).FillWidth().Wrap().Gap(10).AlignItems(ui.Center).Children(func() {
@@ -73,10 +76,13 @@ func (s *settingsWindow) shortcut(c *ui.Context, kind, title, binding string) {
 				return true
 			}
 			s.draft = s.app.prefs.Shortcuts
-			if kind == "selection" {
+			switch kind {
+			case "selection":
 				s.draft.Selection = key
-			} else {
+			case "input":
 				s.draft.Input = key
+			case "ocr":
+				s.draft.OCR = key
 			}
 			s.applyShortcuts()
 			return true
@@ -168,7 +174,7 @@ func (s *settingsWindow) cancelRecording() {
 	s.draft = s.app.prefs.Shortcuts
 	a := s.app
 	if a.hotkeys != nil && !a.quit {
-		if err := a.hotkeys.ApplyEnabled(a.prefs.Shortcuts, a.prefs.SelectionEnabled, a.prefs.InputEnabled); err != nil {
+		if err := a.restoreBindings(); err != nil {
 			a.shortcutError = err.Error()
 		}
 	}
@@ -182,14 +188,26 @@ func (s *settingsWindow) applyShortcuts() {
 	}
 	old := a.prefs.Shortcuts
 	next := s.draft
-	selection, input := hotkey.Normalize(next.Selection), hotkey.Normalize(next.Input)
+	selection, input, ocr := hotkey.Normalize(next.Selection), hotkey.Normalize(next.Input), hotkey.Normalize(next.OCR)
 
 	if selection != "" && selection == input {
 		s.message = conflictingShortcut(kind, a.prefs)
 
 		return
 	}
-	if next.Selection != old.Selection && selection == "" || next.Input != old.Input && input == "" {
+	if a.regionOCR != nil && ocr != "" && (kind == "ocr" && (ocr == selection || ocr == input) ||
+		kind == "selection" && next.Selection != old.Selection && selection == ocr ||
+		kind == "input" && next.Input != old.Input && input == ocr) {
+		if kind == "ocr" && ocr == selection {
+			s.message = conflictingShortcut("input", a.prefs)
+		} else if kind == "ocr" {
+			s.message = conflictingShortcut("selection", a.prefs)
+		} else {
+			s.message = "这组快捷键已设为框选查译的快捷键，请换一个组合。"
+		}
+		return
+	}
+	if next.Selection != old.Selection && selection == "" || next.Input != old.Input && input == "" || next.OCR != old.OCR && ocr == "" {
 		s.message = hotkey.ErrInvalid.Error()
 		return
 	}
@@ -199,6 +217,9 @@ func (s *settingsWindow) applyShortcuts() {
 	if input != "" {
 		next.Input = input
 	}
+	if ocr != "" {
+		next.OCR = ocr
+	}
 	candidate := a.prefs
 	candidate.Shortcuts = next
 	if candidate.Validate() != nil {
@@ -206,17 +227,11 @@ func (s *settingsWindow) applyShortcuts() {
 		return
 	}
 	if a.hotkeys != nil {
-		if err := a.hotkeys.ApplyEnabled(next, a.prefs.SelectionEnabled, a.prefs.InputEnabled); err != nil {
+		if err := a.applyBindings(candidate, kind == "ocr"); err != nil {
 			s.cancelRecording()
 			a.shortcutError = err.Error()
-			expected := config.Shortcuts{}
-			if a.prefs.SelectionEnabled {
-				expected.Selection = hotkey.Normalize(a.prefs.Shortcuts.Selection)
-			}
-			if a.prefs.InputEnabled {
-				expected.Input = hotkey.Normalize(a.prefs.Shortcuts.Input)
-			}
-			if a.hotkeys.Active != expected {
+			expected := a.expectedBindings(a.prefs)
+			if a.hotkeys.Active.Selection != expected.Selection || a.hotkeys.Active.Input != expected.Input {
 				a.shortcutError = "快捷键无法设置，原组合也无法恢复，请换一个组合"
 			}
 			s.message, s.messageKind = a.shortcutError, kind
@@ -235,7 +250,7 @@ func (s *settingsWindow) applyShortcuts() {
 		if err != nil {
 			a.prefs.Shortcuts = old
 			a.shortcutError = "快捷键未保存，已恢复原组合"
-			if a.hotkeys != nil && a.hotkeys.ApplyEnabled(old, a.prefs.SelectionEnabled, a.prefs.InputEnabled) != nil {
+			if a.hotkeys != nil && a.restoreBindings() != nil {
 				a.shortcutError = "快捷键未保存，原组合也无法恢复，请换一个组合"
 			}
 		} else {

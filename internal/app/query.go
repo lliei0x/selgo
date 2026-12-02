@@ -46,18 +46,28 @@ type queryWindow struct {
 	inputFocus                         ui.Handle
 	contentScroll                      ui.ScrollState
 	pinned                             bool
+	ocr, ocrReading, ocrEditing        bool
+	ocrCaptureFailed                   bool
+	ocrDraft                           string
 	editorID                           uint64
 	layout                             queryLayout
 }
 
 func (a *Application) newQuery(mode translate.Mode, text, hint string) {
-	q := &queryWindow{app: a, mode: mode, text: text, lastInput: text, hint: hint, session: translate.NewSession(a.service), page: newPage(1, text), pageID: 1}
+	a.createQuery(mode, text, hint, nil)
+}
+
+func (a *Application) createQuery(mode translate.Mode, text, hint string, placement *ocrPlacement) {
+	q := &queryWindow{app: a, mode: mode, ocr: placement != nil, text: text, lastInput: text, hint: hint, session: translate.NewSession(a.service), page: newPage(1, text), pageID: 1}
 	a.query = q
 	height := 78
 	title := "selgo 划词翻译"
 	if mode == translate.Input {
 		title = "selgo 输入翻译"
 		height = 68
+	}
+	if q.ocr {
+		title = "selgo 框选查译"
 	}
 	q.win = mygo.NewWindow(mygo.WindowOptions{Title: title, Width: queryWidth, Height: height, MinWidth: 1, MinHeight: 1, Hidden: true, Panel: true, SkipTaskbar: true, Frameless: true, DisableShadow: true, CornerRadius: 8, DisableResize: true, DisableMove: true, Content: ui.View(q.view)})
 
@@ -69,9 +79,9 @@ func (a *Application) newQuery(mode translate.Mode, text, hint string) {
 		}
 		q.dispose()
 	})
-	q.preparePlacement()
+	q.preparePlacement(placement)
 	q.win.OnBlur(func() {
-		if !q.closed && !q.pinned && !a.desktop.InputStillActive(q.win.NativeHandle()) {
+		if !q.closed && !q.pinned && (a.ocr == nil || !a.ocr.selecting) && !a.desktop.InputStillActive(q.win.NativeHandle()) {
 			q.dismiss()
 		}
 	})
@@ -80,7 +90,9 @@ func (a *Application) newQuery(mode translate.Mode, text, hint string) {
 		q.win.Focus()
 	} else {
 		q.win.ShowInactive()
-		q.request(text, 0)
+		if !q.ocr {
+			q.request(text, 0)
+		}
 	}
 }
 func (q *queryWindow) close() {
@@ -97,11 +109,15 @@ func (q *queryWindow) dispose() {
 		return
 	}
 	q.closed = true
+	if q.app != nil && q.app.ocr != nil && q.app.ocr.card == q {
+		q.app.cancelOCR(false)
+	}
 	q.session.Close()
 	q.layout = queryLayout{}
 	q.stopAudio()
 	q.text = ""
 	q.lastInput = ""
+	q.ocrDraft = ""
 	q.hint = ""
 	q.errorText = ""
 	q.errorKind = ""
@@ -152,7 +168,7 @@ func (q *queryWindow) request(text string, delay time.Duration) {
 	q.showLoadingAt = time.Now().Add(lookupDelay)
 	page := q.page
 	q.session.Request(q.mode, text, delay, func(id uint64, result translate.Result, err error) {
-		q.win.Update(func() {
+		apply := func() {
 			if q.closed || !q.session.Valid(id) || q.page != page {
 				return
 			}
@@ -164,7 +180,12 @@ func (q *queryWindow) request(text string, delay time.Duration) {
 				return
 			}
 			page.Result = result
-		})
+		}
+		if q.win != nil {
+			q.win.Update(apply)
+		} else {
+			q.app.onMain(apply)
+		}
 	})
 }
 func (q *queryWindow) inputChanged() {

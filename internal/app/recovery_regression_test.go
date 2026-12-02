@@ -54,7 +54,7 @@ func TestReloadBindingFailurePreservesRunningPreferences(t *testing.T) {
 		next.ThemeFamily = "Rosé Pine"
 		b.blocked = next.Shortcuts.Selection
 		a.finishReload(next, nil, restored)
-		if a.prefs != previous || s.draft != previous.Shortcuts || a.hotkeys.Active != previous.Shortcuts || len(b.keys) != 2 {
+		if a.prefs != previous || s.draft != previous.Shortcuts || a.hotkeys.Active != a.expectedBindings(previous) || len(b.keys) != 2 {
 			t.Fatal("reload conflict changed running preferences or bindings")
 		}
 		if a.settingsApplying || a.configBlocked || a.configError != "" || a.shortcutError == "" || strings.Contains(a.saveStatus, "已读取") || strings.Contains(a.saveStatus, "已恢复") {
@@ -78,12 +78,12 @@ func TestReloadSuccessReleasesDisabledShortcut(t *testing.T) {
 func TestDisabledInvalidShortcutsCanBeRepairedIndividually(t *testing.T) {
 	a, s, b := settingsFixture(t)
 	a.prefs.SelectionEnabled, a.prefs.InputEnabled = false, false
-	a.prefs.Shortcuts = config.Shortcuts{Selection: "", Input: "Shift+X"}
+	a.prefs.Shortcuts.Selection, a.prefs.Shortcuts.Input = "", "Shift+X"
 	a.hotkeys.Close()
 	s.draft = a.prefs.Shortcuts
 	s.draft.Selection = "Ctrl+Alt+B"
 	s.applyShortcuts()
-	if a.prefs.Shortcuts != (config.Shortcuts{Selection: "Ctrl+Alt+B", Input: "Shift+X"}) || len(b.keys) != 0 {
+	if a.prefs.Shortcuts != (config.Shortcuts{Selection: "Ctrl+Alt+B", Input: "Shift+X", OCR: config.Defaults().Shortcuts.OCR}) || len(b.keys) != 0 {
 		t.Fatal("repair of one dormant shortcut requires repairing the other first")
 	}
 	s.draft = a.prefs.Shortcuts

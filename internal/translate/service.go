@@ -64,9 +64,14 @@ func (s *Service) Translate(ctx context.Context, mode Mode, text string) (Result
 	defer cancel()
 	query := strings.TrimSpace(text)
 	input := requestInput{Text: query, To: TargetLanguage(query)}
-	if mode == Selection && input.To == "zh-Hans" {
-		input.From = "en"
-		if IsWord(query) {
+	if mode == Selection {
+		if input.To == "en" && strings.ContainsFunc(query, func(r rune) bool { return unicode.Is(unicode.Latin, r) }) {
+
+			input.From = "zh-Hans"
+		} else if input.To == "zh-Hans" {
+			input.From = "en"
+		}
+		if input.From == "en" && IsWord(query) {
 			result, err := s.run(ctx, youdao, input, 3*time.Second)
 			if ctx.Err() != nil {
 				return Result{}, publicError(ctx.Err())

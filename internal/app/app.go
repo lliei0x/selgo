@@ -40,6 +40,8 @@ type Application struct {
 	store                                                 *config.Store
 	service                                               *translate.Service
 	desktop                                               platform.Desktop
+	regionOCR                                             platform.RegionOCR
+	ocr                                                   *ocrJob
 	hotkeys                                               *hotkey.Manager
 	settings                                              *settingsWindow
 	query                                                 *queryWindow
@@ -51,6 +53,7 @@ type Application struct {
 	logo                                                  *ui.SVG
 	version, repository                                   string
 	configError, shortcutError, platformError, saveStatus string
+	ocrShortcutError                                      string
 	configBlocked                                         bool
 	saveFailed                                            bool
 	featuresApplying                                      bool
@@ -120,7 +123,7 @@ func run(version string, logo, selection []byte) error {
 	}
 	prefs, first, loadErr := store.Load()
 	service := translate.NewService()
-	a := &Application{prefs: prefs, store: store, service: service, desktop: platform.New(), icon: icon.Tray, selectionLogo: selectionLogo, logo: appLogo, version: version, repository: strings.TrimSuffix(repository, "/"), fontSet: map[string]bool{}, events: make(chan platform.Event, 256), done: make(chan struct{})}
+	a := &Application{prefs: prefs, store: store, service: service, desktop: platform.New(), regionOCR: platform.NewRegionOCR(), icon: icon.Tray, selectionLogo: selectionLogo, logo: appLogo, version: version, repository: strings.TrimSuffix(repository, "/"), fontSet: map[string]bool{}, events: make(chan platform.Event, 256), done: make(chan struct{})}
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		a.login.read = mygo.App.OpenAtLogin
 		a.login.write = mygo.App.SetOpenAtLogin
@@ -152,8 +155,8 @@ func (a *Application) start(first, atLogin bool) {
 	a.applySystemTheme()
 	mygo.Theme.OnUpdated(func() { a.system = mygo.Theme.Preferences(); a.systemDark = mygo.Theme.IsDark(); a.redraw() })
 	mygo.Screen.OnDisplaysChanged(a.displaysChanged)
-	a.hotkeys = &hotkey.Manager{Backend: shortcutBackend{}, Selection: a.selectionAction, Input: func() { a.openInput("") }}
-	if err := a.hotkeys.ApplyEnabled(a.prefs.Shortcuts, a.prefs.SelectionEnabled, a.prefs.InputEnabled); err != nil {
+	a.hotkeys = &hotkey.Manager{Backend: shortcutBackend{}, Selection: a.selectionAction, Input: func() { a.openInput("") }, OCR: a.ocrAction}
+	if err := a.restoreBindings(); err != nil {
 		a.shortcutError = err.Error()
 	}
 	if err := a.desktop.Start(func(event platform.Event) {
@@ -209,7 +212,7 @@ func (a *Application) start(first, atLogin bool) {
 }
 
 func (a *Application) shouldOpenSettingsOnStart(first, atLogin bool) bool {
-	return !atLogin && (first || a.configBlocked || a.shortcutError != "" || a.platformError != "" ||
+	return !atLogin && (first || a.configBlocked || a.shortcutError != "" || a.ocrShortcutError != "" || a.platformError != "" ||
 		(a.prefs.SelectionEnabled && !a.desktop.Permission()))
 }
 func (a *Application) shutdown() {
@@ -245,7 +248,7 @@ func (a *Application) refreshTray() {
 		items = append(items, a.trayInputItem())
 	}
 	items = append(items, &mygo.MenuItem{Label: "设置", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings("general") }})
-	if a.shortcutError != "" {
+	if a.shortcutError != "" || a.ocrShortcutError != "" {
 		items = append(items, &mygo.MenuItem{Label: "检查快捷键", Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings("general") }})
 		a.tray.SetToolTip("selgo — 请检查快捷键")
 	} else {
@@ -321,12 +324,14 @@ func (a *Application) updateFeatures(previous config.Preferences) {
 	if a.quit || a.configBlocked || a.featuresApplying || a.settingsApplying {
 		a.prefs.SelectionEnabled = previous.SelectionEnabled
 		a.prefs.InputEnabled = previous.InputEnabled
+		a.prefs.OCREnabled = previous.OCREnabled
 		return
 	}
 	if a.hotkeys != nil {
-		if err := a.hotkeys.ApplyEnabled(a.prefs.Shortcuts, a.prefs.SelectionEnabled, a.prefs.InputEnabled); err != nil {
+		if err := a.applyBindings(a.prefs, a.prefs.OCREnabled != previous.OCREnabled); err != nil {
 			a.prefs.SelectionEnabled = previous.SelectionEnabled
 			a.prefs.InputEnabled = previous.InputEnabled
+			a.prefs.OCREnabled = previous.OCREnabled
 			a.shortcutError = err.Error()
 			key := hotkey.Normalize(a.prefs.Shortcuts.Input)
 			if errors.Is(err, hotkey.ErrInvalid) && key != "" && key == hotkey.Normalize(a.prefs.Shortcuts.Selection) {
@@ -355,10 +360,11 @@ func (a *Application) finishFeatureUpdate(previous config.Preferences, err error
 	if err != nil {
 		a.prefs.SelectionEnabled = previous.SelectionEnabled
 		a.prefs.InputEnabled = previous.InputEnabled
+		a.prefs.OCREnabled = previous.OCREnabled
 		a.stopDisabledFeatures()
 		a.shortcutError = "功能开关未保存，已恢复原设置"
 		if a.hotkeys != nil {
-			if rollback := a.hotkeys.ApplyEnabled(a.prefs.Shortcuts, previous.SelectionEnabled, previous.InputEnabled); rollback != nil {
+			if rollback := a.restoreBindings(); rollback != nil {
 				a.shortcutError = "功能开关未保存，部分快捷键无法恢复，请换一个组合"
 			}
 		}
@@ -374,7 +380,13 @@ func (a *Application) stopDisabledFeatures() {
 		a.cancelSelection()
 		a.hideButton()
 	}
-	if a.query != nil && ((a.query.mode == translate.Selection && !a.prefs.SelectionEnabled) || (a.query.mode == translate.Input && !a.prefs.InputEnabled)) {
+	if !a.prefs.OCREnabled {
+		a.cancelOCR(true)
+		if a.query != nil {
+			a.query.ocrCaptureFailed = false
+		}
+	}
+	if a.query != nil && a.query.featureDisabled(a.prefs) {
 		q := a.query
 		a.query = nil
 		q.close()
@@ -415,6 +427,7 @@ func (a *Application) cancelSelection() {
 	}
 }
 func (a *Application) closeTransient() {
+	a.cancelOCR(false)
 	a.cancelSelection()
 	a.hideButton()
 	if a.query != nil {
@@ -425,6 +438,12 @@ func (a *Application) closeTransient() {
 }
 
 func (a *Application) desktopEvent(event platform.Event) {
+	if a.ocr != nil && a.ocr.selecting {
+		if event.Kind == platform.Escape {
+			a.cancelOCR(true)
+		}
+		return
+	}
 	own := event.ProcessID == os.Getpid() || (event.Window != 0 && a.desktop.IsOwnWindow(event.Window))
 	switch event.Kind {
 	case platform.PointerDown:
@@ -455,10 +474,17 @@ func (a *Application) desktopEvent(event platform.Event) {
 		a.lastMouseUp = time.Time{}
 		a.cancelSelection()
 		a.hideButton()
-		if a.query != nil && !a.query.composing {
-			q := a.query
-			a.query = nil
-			q.close()
+		if a.query != nil && a.query.ocr && a.query.win != nil && event.Window == a.query.win.NativeHandle() {
+			return
+		}
+		if q := a.query; q != nil && !q.composing {
+			if q.ocrEditing {
+				q.endOCREdit()
+				q.invalidate()
+			} else {
+				a.query = nil
+				q.close()
+			}
 		}
 	case platform.Foreground:
 		if !own {
@@ -604,7 +630,7 @@ func (a *Application) openInput(hint string) {
 	if !a.inputAvailable() {
 		return
 	}
-	if a.query != nil && a.query.mode == translate.Input {
+	if a.ocr == nil && a.query != nil && a.query.mode == translate.Input {
 		a.query.win.Show()
 		a.query.win.Focus()
 		return

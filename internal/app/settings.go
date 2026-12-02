@@ -284,6 +284,9 @@ func (s *settingsWindow) generalNotice(c *ui.Context) {
 	if a.shortcutError != "" && (s.messageKind == "" || s.message != a.shortcutError) {
 		note(c, a.shortcutError)
 	}
+	if a.ocrShortcutError != "" && a.ocrShortcutError != a.shortcutError {
+		note(c, a.ocrShortcutError)
+	}
 	if s.message != "" && s.messageKind == "" && s.recording == "" {
 		note(c, s.message)
 	}
@@ -314,7 +317,7 @@ func (s *settingsWindow) generalGroups(c *ui.Context) []preferenceGroup {
 			}
 		}})
 	}
-	return append(groups,
+	groups = append(groups,
 		preferenceGroup{"selection", "划词翻译设置", "显示浮动翻译按钮 划词快捷键 " + displayBinding(a.prefs.Shortcuts.Selection), func() {
 			feature(&a.prefs.SelectionEnabled, "划词翻译", "")
 			groupRule(c)
@@ -328,6 +331,14 @@ func (s *settingsWindow) generalGroups(c *ui.Context) []preferenceGroup {
 			s.shortcut(c, "input", "快捷键", a.prefs.Shortcuts.Input)
 		}},
 	)
+	if a.regionOCR != nil {
+		groups = append(groups, preferenceGroup{"ocr", "框选查译设置", "中英文 OCR 框选快捷键 " + displayBinding(a.prefs.Shortcuts.OCR), func() {
+			feature(&a.prefs.OCREnabled, "框选查译", "用本机 OCR 识别选区中的中文或英文并查译。")
+			groupRule(c)
+			s.shortcut(c, "ocr", "快捷键", a.prefs.Shortcuts.OCR)
+		}})
+	}
+	return groups
 }
 
 func (s *settingsWindow) appearanceGroups(c *ui.Context) []preferenceGroup {

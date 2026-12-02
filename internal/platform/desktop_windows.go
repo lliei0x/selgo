@@ -213,7 +213,9 @@ func (d *windowsDesktop) observe(emit func(Event)) {
 			}
 			if relevant {
 				h := d.WindowAt(p)
-				emit(Event{Kind: kind, Point: p, Window: h, ProcessID: pidOf(h)})
+				if h == 0 || h != regionHWND.Load() {
+					emit(Event{Kind: kind, Point: p, Window: h, ProcessID: pidOf(h)})
+				}
 			}
 		}
 		v, _, _ := callNext.Call(0, uintptr(code), w, l)
@@ -226,8 +228,10 @@ func (d *windowsDesktop) observe(emit func(Event)) {
 			if key == 0x1b {
 				kind = Escape
 			}
-			h, _, _ := getForeground.Call()
-			emit(Event{Kind: kind, Window: h, ProcessID: pidOf(h)})
+			if kind != Escape || regionHWND.Load() == 0 {
+				h, _, _ := getForeground.Call()
+				emit(Event{Kind: kind, Window: h, ProcessID: pidOf(h)})
+			}
 		}
 		v, _, _ := callNext.Call(0, uintptr(code), w, l)
 		return v

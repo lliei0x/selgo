@@ -2,6 +2,7 @@ package hotkey
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"selgo/internal/config"
@@ -11,6 +12,33 @@ type fake struct {
 	registered          map[string]bool
 	blocked             string
 	claimedAfterRelease string
+}
+
+func TestOCRConflictKeepsEstablishedBindings(t *testing.T) {
+	for _, occupied := range []bool{false, true} {
+		b := &fake{registered: map[string]bool{}}
+		keys := config.Defaults().Shortcuts
+		if occupied {
+			b.blocked = keys.OCR
+		} else {
+			keys.Selection = keys.OCR
+		}
+		manager := Manager{Backend: b}
+		warning, err := manager.ApplyOptionalOCR(keys, true, true, true)
+		if err != nil || !errors.Is(warning, ErrOCRBinding) || !strings.Contains(warning.Error(), keys.OCR) {
+			t.Fatal("missing conflict hint", warning, err)
+		}
+		if manager.Active != EnabledKeys(keys, true, true, false) || len(b.registered) != 2 {
+			t.Fatal("OCR conflict changed other bindings", manager.Active)
+		}
+		keys.OCR = "Ctrl+Alt+G"
+		if err := manager.ApplyFeatures(keys, true, true, true); err != nil || !b.registered[keys.OCR] {
+			t.Fatal("OCR rebind failed", err, b.registered)
+		}
+		if err := manager.ApplyFeatures(keys, true, true, false); err != nil || b.registered[keys.OCR] || len(b.registered) != 2 {
+			t.Fatal("disabling OCR did not release its key", err, b.registered)
+		}
+	}
 }
 
 func (f *fake) Register(k string, _ func()) error {
@@ -37,7 +65,7 @@ func TestApplyRollsBack(t *testing.T) {
 	if err := m.Apply(config.Shortcuts{Selection: "Ctrl+Alt+A", Input: b.blocked}); err != ErrBinding {
 		t.Fatal(err)
 	}
-	if m.Active != old || len(b.registered) != 2 {
+	if m.Active != EnabledKeys(old, true, true, false) || len(b.registered) != 2 {
 		t.Fatal(m.Active, b.registered)
 	}
 	if err := m.Apply(config.Shortcuts{Selection: old.Input, Input: old.Selection}); err != nil {
@@ -107,7 +135,7 @@ func TestEnabledFeaturesReleaseDormantBindings(t *testing.T) {
 		if (m.Active.Selection != "") != enabled.selection || (m.Active.Input != "") != enabled.input {
 			t.Fatal(enabled, m.Active)
 		}
-		if err := m.Apply(keys); err != nil || m.Active != keys || len(b.registered) != 2 {
+		if err := m.Apply(keys); err != nil || m.Active != EnabledKeys(keys, true, true, false) || len(b.registered) != 2 {
 			t.Fatal("could not restore saved bindings", err, m.Active)
 		}
 	}

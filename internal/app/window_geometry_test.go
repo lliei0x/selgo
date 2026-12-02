@@ -26,6 +26,18 @@ func TestDraggedPopupResizesFromCurrentDisplay(t *testing.T) {
 	}
 }
 
+func TestPinnedOCRBoundsKeepOriginAndLimitGrowth(t *testing.T) {
+	g := popupGeometry{
+		bounds:     platform.Rect{X: -202, Y: 680, Width: 202, Height: 78},
+		work:       platform.Rect{X: -1280, Width: 1280, Height: 780},
+		userPlaced: true, fixedOrigin: true,
+	}
+	want := platform.Rect{X: -202, Y: 680, Width: 202, Height: 100}
+	if got := g.targetBounds(320, 260); got != want {
+		t.Fatalf("pinned card moved or exceeded remaining work area: got %+v, want %+v", got, want)
+	}
+}
+
 func TestInputOpeningReservesReadableGrowthWithoutMovingLater(t *testing.T) {
 	for _, scale := range []float64{1, 2} {
 		a := testApp()

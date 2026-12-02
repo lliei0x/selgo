@@ -61,16 +61,10 @@ func (a *Application) finishReload(prefs config.Preferences, err error, restored
 
 	a.configError, a.configBlocked, a.saveFailed = "", false, false
 	if a.hotkeys != nil {
-		if err := a.hotkeys.ApplyEnabled(prefs.Shortcuts, prefs.SelectionEnabled, prefs.InputEnabled); err != nil {
+		if err := a.applyBindings(prefs, false); err != nil {
 			a.shortcutError = err.Error()
-			expected := config.Shortcuts{}
-			if a.prefs.SelectionEnabled {
-				expected.Selection = config.NormalizeShortcut(a.prefs.Shortcuts.Selection)
-			}
-			if a.prefs.InputEnabled {
-				expected.Input = config.NormalizeShortcut(a.prefs.Shortcuts.Input)
-			}
-			if a.hotkeys.Active != expected {
+			expected := a.expectedBindings(a.prefs)
+			if a.hotkeys.Active.Selection != expected.Selection || a.hotkeys.Active.Input != expected.Input {
 				a.shortcutError = "快捷键无法设置，原组合也无法恢复，请换一个组合"
 			}
 			a.saveStatus = "新设置未应用：" + a.shortcutError

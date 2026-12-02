@@ -20,11 +20,13 @@ var ErrSave = errors.New("无法保存设置，请检查文件夹是否可写")
 type Shortcuts struct {
 	Selection string `json:"selection"`
 	Input     string `json:"input"`
+	OCR       string `json:"ocr"`
 }
 type Preferences struct {
 	Version          int       `json:"version"`
 	SelectionEnabled bool      `json:"selectionEnabled"`
 	InputEnabled     bool      `json:"inputEnabled"`
+	OCREnabled       bool      `json:"ocrEnabled"`
 	SelectionButton  bool      `json:"selectionButton"`
 	Appearance       string    `json:"appearance"`
 	ThemeFamily      string    `json:"themeFamily"`
@@ -36,7 +38,7 @@ type Preferences struct {
 }
 
 func Defaults() Preferences {
-	return Preferences{Version: Version, SelectionEnabled: true, InputEnabled: true, SelectionButton: true, Appearance: "system", ThemeFamily: "Claude", CatppuccinDark: "Mocha", RosePineDark: "Main", FontSize: "normal", Shortcuts: Shortcuts{"Alt+Z", "Alt+X"}}
+	return Preferences{Version: Version, SelectionEnabled: true, InputEnabled: true, OCREnabled: true, SelectionButton: true, Appearance: "system", ThemeFamily: "Claude", CatppuccinDark: "Mocha", RosePineDark: "Main", FontSize: "normal", Shortcuts: Shortcuts{Selection: "Alt+Z", Input: "Alt+X", OCR: "Alt+C"}}
 }
 
 func (p Preferences) FontScale() float32 {
@@ -76,12 +78,15 @@ func (p Preferences) Validate() error {
 	default:
 		return ErrInvalid
 	}
-	if len(p.Shortcuts.Selection) > 80 || len(p.Shortcuts.Input) > 80 {
+	if len(p.Shortcuts.Selection) > 80 || len(p.Shortcuts.Input) > 80 || len(p.Shortcuts.OCR) > 80 {
 		return ErrInvalid
 	}
 	selection, input := NormalizeShortcut(p.Shortcuts.Selection), NormalizeShortcut(p.Shortcuts.Input)
 
 	if p.SelectionEnabled && selection == "" || p.InputEnabled && input == "" || p.SelectionEnabled && p.InputEnabled && selection == input {
+		return ErrInvalid
+	}
+	if p.OCREnabled && NormalizeShortcut(p.Shortcuts.OCR) == "" {
 		return ErrInvalid
 	}
 	return nil

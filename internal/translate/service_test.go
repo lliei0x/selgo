@@ -77,7 +77,9 @@ func TestTranslationDirectionAndResult(t *testing.T) {
 		to, from, reply string
 	}{
 		{"New York", Selection, "zh-Hans", "en", "纽约"},
-		{"请 review 这个 PR", Selection, "en", "", "Please review this PR."},
+		{"请 review 这个 PR", Selection, "en", "zh-Hans", "Please review this PR."},
+		{"请在周五前 review this pull request。", Selection, "en", "zh-Hans", "Please review this pull request by Friday."},
+		{"请去公园。", Selection, "en", "", "Please go to the park."},
 		{"  Hello world\n", Input, "zh-Hans", "", "你好，世界"},
 		{"hello", Input, "zh-Hans", "", "你好"},
 		{"请 review 这个 PR", Input, "en", "", "Please review this PR."},

@@ -15,14 +15,16 @@ import (
 
 type queryLayout struct {
 	body, header, footer, notice ui.Handle
+	ocrNotice                    ui.Handle
 	measured                     layoutInputs
 }
 type layoutInputs struct {
-	page                                               *cardPage
-	kind                                               translate.Kind
-	width, fontSize                                    float32
-	font, text, errorText, audioError, copyError, hint string
-	open, full, waiting, composing                     bool
+	page                                                   *cardPage
+	kind                                                   translate.Kind
+	width, fontSize                                        float32
+	font, text, errorText, audioError, copyError, hint     string
+	open, full, waiting, composing, ocrEditing, ocrReading bool
+	ocrCaptureFailed                                       bool
 }
 
 func (q *queryWindow) preferredHeight(c *ui.Context) float32 {
@@ -43,6 +45,9 @@ func (q *queryWindow) preferredHeight(c *ui.Context) float32 {
 	h := max(minimum, panel+2)
 	if q.copyError != "" {
 		h += q.layout.notice.Bounds(c).H
+	}
+	if q.ocrCaptureFailed {
+		h += q.layout.ocrNotice.Bounds(c).H
 	}
 	return min(h, queryMaxHeight(c))
 }
@@ -74,11 +79,12 @@ func (q *queryWindow) view(c *ui.Context) {
 	} else if q.copyError != "" {
 		status = q.copyError
 	}
+	if q.ocrCaptureFailed {
+		status = "截图失败，请重新框选"
+	}
 	ui.Box(c.Key("query-status")).Absolute().Size(1, 1).PassThrough().Role(ui.RoleStatus).Label(status)
 	c.OnShortcut(0, ui.KeyEscape, func() {
-		if !q.composing {
-			q.dismiss()
-		}
+		q.handleEscape()
 	})
 	a := cardActions{Copy: q.copy, Lookup: q.lookup, Audio: q.play, AudioVoice: q.audioVoice, AudioURL: q.audioURL, AudioError: q.audioError, AudioLoading: q.audioLoading, EnterX: q.enterX}
 	if n := len(q.history); n > 0 {
@@ -98,6 +104,7 @@ func (q *queryWindow) view(c *ui.Context) {
 		page: q.page, kind: q.page.Result.Kind, width: width, fontSize: c.Theme().FontSize, font: c.Theme().Font,
 		text: q.text, errorText: q.errorText, audioError: q.audioError, copyError: q.copyError, hint: q.hint,
 		open: q.page.Original, full: q.page.FullOriginal, waiting: q.visibleLoading(c.Now()), composing: q.composing,
+		ocrEditing: q.ocrEditing, ocrReading: q.ocrReading, ocrCaptureFailed: q.ocrCaptureFailed,
 	}
 	if key != q.layout.measured {
 		q.layout.measured = key
@@ -134,7 +141,9 @@ func (q *queryWindow) draw(c *ui.Context, a cardActions) {
 					})
 				} else {
 					q.readingBody(c, a, contentWidth)
-					if q.hasFooter(c) {
+					if q.ocr && q.hasFooter(c) {
+						q.ocrActions(c)
+					} else if q.hasFooter(c) {
 						q.sourceFooter(c, contentWidth)
 					}
 				}
@@ -144,10 +153,16 @@ func (q *queryWindow) draw(c *ui.Context, a cardActions) {
 		if q.copyError != "" {
 			ui.Text(c, q.copyError).Bind(&q.layout.notice).FillWidth().Shrink(0).Padding(3, 15, 5, 15).FontSize(textSize(c, 11)).TextColor(t.Danger)
 		}
+		if q.ocrCaptureFailed {
+			q.ocrCaptureNotice(c)
+		}
 	})
 }
 
 func (q *queryWindow) hasFooter(c *ui.Context) bool {
+	if q.ocr {
+		return q.page.Query != "" || q.errorKind == "ocr-region" || q.errorKind == "ocr-cancelled"
+	}
 	if q.mode == translate.Input || q.page.Result.Dictionary != nil || q.page.Query == "" {
 		return false
 	}
@@ -194,13 +209,22 @@ func (q *queryWindow) readingBody(c *ui.Context, a cardActions, width float32) {
 			content.PaddingEnd(10)
 		}
 		q.dragSurface(content).Children(func() {
+			if q.ocr {
+				q.ocrSource(c)
+			}
 			switch {
 			case page.Original && page.FullOriginal:
 				queryParagraph(c, page.Query)
+			case q.ocrReading:
+				const status = "正在识别文字"
+				ui.Row(c).AlignItems(ui.Center).Gap(6).Role(ui.RoleStatus).Label(status).Busy(true).Children(func() {
+					ui.Spinner(c).Size(12, 12)
+					ui.Text(c, status+"…")
+				})
 			case q.errorText != "" || q.visibleLoading(c.Now()):
 				if q.mode != translate.Input {
 					a.backButton(c)
-					if page.Query != "" {
+					if page.Query != "" && !q.ocr {
 						if translate.IsWord(page.Query) && q.errorKind != "validation" {
 							caption(c, "所查单词")
 							ui.Text(c, page.Query).Direction(passageDirection(page.Query, c.Direction())).FillWidth().FontWeight(600).FontSize(textSize(c, 18)).LineHeight(1.3).Margin(0, 0, 9, 0)
@@ -344,7 +368,11 @@ func (q *queryWindow) errorView(c *ui.Context) {
 			interfaceIcon(c, popupAlert, 14, c.Theme().Danger)
 			ui.Text(c, message).MinWidth(0).FontSize(textSize(c, 13)).LineHeight(1.5)
 			if q.errorKind == "network" && strings.TrimSpace(q.page.Query) != "" {
-				retryButton(c.Key("retry"), "重试翻译", 11, false, func() { q.request(q.page.Query, 0) })
+				label := "重试翻译"
+				if q.ocr {
+					label = "重试查译"
+				}
+				retryButton(c.Key("retry"), label, 11, false, func() { q.request(q.page.Query, 0) })
 			}
 		})
 		if message == "未读取到选中文字" {
@@ -362,7 +390,11 @@ func (q *queryWindow) errorView(c *ui.Context) {
 			caption(c, detail).FillWidth()
 		}
 		if q.errorKind == "validation" && q.mode == translate.Selection && errors.Is(translate.Validate(q.page.Query), translate.ErrTooLong) {
-			caption(c, "请缩小选区后重新划词").FillWidth()
+			label := "请缩小选区后重新划词"
+			if q.ocr {
+				label = "请缩小选区或修改原文"
+			}
+			caption(c, label).FillWidth()
 		}
 		for _, label := range q.selectionRecoveryLabels() {
 			retryButton(c.Key(label), label, 11, false, func() {
